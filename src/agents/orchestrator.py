@@ -1,15 +1,4 @@
-"""Multi-Agent Orchestrator — The brain of Sentinel.
-
-Coordinates specialized agents using LangGraph-style orchestration:
-1. Route → classify the query intent
-2. Dispatch → send to primary agent
-3. Verify → check results, dispatch secondary agents if needed
-4. Synthesize → combine findings into unified response
-5. Report → generate final output
-
-This is what makes Sentinel more powerful than Mythos — Mythos uses a single
-agent, while we coordinate a team of specialized experts.
-"""
+"""Route a request and combine the results of registered agents."""
 
 import asyncio
 import time
@@ -17,10 +6,11 @@ import logging
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 
+from src.reporting import merge_findings
 from src.router.model_router import route_query, classify_intent
 from src.agents.base_agent import AgentResult, BaseAgent
 
-# Fable 5 feature parity imports
+# Runtime components
 from src.thinking.adaptive_thinking import AdaptiveThinkingEngine, ThinkingConfig, EffortLevel
 from src.sandbox.code_executor import CodeExecutor, SandboxConfig
 from src.memory.persistent_memory import PersistentMemory, MemoryConfig
@@ -40,7 +30,7 @@ logger = logging.getLogger(__name__)
 class Orchestrator:
     """Coordinates multiple specialized agents for security analysis.
 
-    Fable 5 Feature Parity — Now includes:
+    Components:
     - Adaptive Thinking Engine (configurable effort parameter)
     - Code Execution Sandbox (Docker-based with Python 3.11)
     - Persistent Memory System (tiered memory with compaction)
@@ -53,7 +43,7 @@ class Orchestrator:
         self._agents: Dict[str, BaseAgent] = {}
         self._task_history: List[Dict[str, Any]] = []
         
-        # Fable 5 feature parity subsystems
+        # Runtime components
         self.thinking_engine = AdaptiveThinkingEngine()
         self.code_executor = CodeExecutor()
         self.memory = PersistentMemory()
@@ -62,7 +52,7 @@ class Orchestrator:
         self.fallback_manager = FallbackManager(self.safety_classifier)
         self.vision_agent = VisionAgent()
         
-        # Monitoring & alerting system (beyond Fable 5)
+        # Monitoring & alerting system
         self.monitoring = MonitoringSystem()
         
         # ═══ Claude Code Feature Ports ═══
@@ -77,7 +67,7 @@ class Orchestrator:
         # ═══════════════════════════════════
         
         logger.info(
-            "Sentinel Orchestrator initialized with Fable 5 feature parity:\n"
+            "Sentinel Orchestrator initialized:\n"
             f"  - Thinking: {self.thinking_engine.get_effort().value} (default effort)\n"
             f"  - Sandbox: {'Docker' if self.code_executor._docker_available else 'Local'}\n"
             f"  - Memory: {self.memory.config.memory_dir}\n"
@@ -481,7 +471,7 @@ class Orchestrator:
             "agents_used": [r.agent_name for r in all_results],
             "routing": routing,
             "agent_results": [r.to_dict() for r in all_results],
-            # Fable 5 feature parity fields
+            # Runtime metadata
             "thinking": {
                 "effort": thinking_result.effort_used.value,
                 "blocks": thinking_blocks,
@@ -518,21 +508,9 @@ class Orchestrator:
         partial = [r for r in results if r.status == "partial"]
         errors = [r for r in results if r.status == "error"]
 
-        # Aggregate findings, deduplicating by title
-        all_findings: Dict[str, Dict[str, Any]] = {}
-        for result in successful + partial:
-            for finding in result.findings:
-                key = finding.get("title", "unknown")
-                if key not in all_findings:
-                    all_findings[key] = finding
-                else:
-                    # Merge — keep higher severity
-                    existing = all_findings[key]
-                    severity_order = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}
-                    if severity_order.get(finding.get("severity", "LOW"), 0) > severity_order.get(
-                        existing.get("severity", "LOW"), 0
-                    ):
-                        all_findings[key] = finding
+        all_findings = merge_findings(
+            finding for result in successful + partial for finding in result.findings
+        )
 
         # Calculate aggregate confidence
         confidences = [r.confidence for r in successful if r.confidence > 0]
@@ -548,8 +526,8 @@ class Orchestrator:
 
         # Build summary
         total_findings = len(all_findings)
-        critical = sum(1 for f in all_findings.values() if f.get("severity") == "CRITICAL")
-        high = sum(1 for f in all_findings.values() if f.get("severity") == "HIGH")
+        critical = sum(1 for f in all_findings if f.get("severity") == "CRITICAL")
+        high = sum(1 for f in all_findings if f.get("severity") == "HIGH")
 
         summary_parts = [
             f"Analyzed by {len(successful)} agent(s)",
@@ -565,7 +543,7 @@ class Orchestrator:
         return {
             "status": status,
             "summary": " — ".join(summary_parts),
-            "findings": list(all_findings.values()),
+            "findings": all_findings,
             "confidence": round(avg_confidence, 3),
             "agents_used": len(results),
             "agents_successful": len(successful),

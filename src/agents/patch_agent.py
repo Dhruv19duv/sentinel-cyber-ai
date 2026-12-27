@@ -1,14 +1,4 @@
-"""Patch Generator Agent — Generates secure code fixes for vulnerabilities.
-
-This agent:
-1. Takes vulnerable code + vulnerability description
-2. Generates secure replacement code
-3. Validates the fix doesn't introduce new vulnerabilities
-4. Supports multiple languages (Python, JS, Java, Go, Rust, C++)
-
-Key differentiator: Unlike Mythos which only finds vulns, this agent
-AUTOMATICALLY GENERATES AND VERIFIES FIXES.
-"""
+"""Template-based suggestions for human review. No fix is applied or verified."""
 
 import logging
 import re
@@ -190,6 +180,7 @@ class PatchGeneratorAgent(BaseAgent):
             summary=summary,
             findings=findings,
             confidence=confidence,
+            details={"method": "templates", "model_used": False, "fix_verified": False},
         )
 
     def _detect_language(self, query: str) -> str:
