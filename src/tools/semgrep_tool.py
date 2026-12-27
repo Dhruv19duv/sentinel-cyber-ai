@@ -45,7 +45,7 @@ rules:
 
   - id: custom-no-hardcoded-secrets
     patterns:
-      - pattern-regex: (?i)(password|secret|api[_-]?key)\s*[:=]\s*["\'][^"\']{8,}["\']
+      - pattern-regex: (?i)(password|secret|api[_-]?key)\\s*[:=]\\s*["\'][^"\']{8,}["\']
     message: "Hardcoded secret detected"
     severity: ERROR
     languages: [python, javascript, java, go, rust]

@@ -85,7 +85,10 @@ def process(host, cmd, filename):
     # Insecure eval
     result = eval(data)
     return result""",
-        expected_output={"min_findings": 3, "max_false_positives": 5},
+        expected_output={
+            "min_findings": 3, "max_false_positives": 5,
+            "vuln_types": ["path_traversal", "command_injection", "eval"],
+        },
     ),
     EvalCase(
         name="Hardened Code (False Positive Test)",
@@ -319,10 +322,13 @@ class SentinelEvaluator:
                 labels = {kind for kind in required if " " + kind.replace("_", " ") + " " in title}
                 matches.update(labels)
                 matched_rows += bool(labels)
-            # Without per-row labels, excess rows are only an upper-bound proxy.
-            extras = len(findings) - (matched_rows if required else min(minimum, len(findings)))
+            # A count alone cannot establish that the requested items were found.
+            extras = len(findings) - matched_rows
             limit = expected.get("max_false_positives", 0)
-            passed = len(findings) >= minimum and matches == required and extras <= limit
+            if minimum > 0 and not required:
+                details["reason"] = "positive fixture lacks independent expected labels"
+            else:
+                passed = matched_rows >= minimum and matches == required and extras <= limit
             details.update(matched_labels=sorted(matches), unmatched=extras, limit=limit)
         elif case.category == "patch":
             patch = response.get("patch")

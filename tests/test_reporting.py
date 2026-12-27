@@ -102,3 +102,51 @@ def test_draft_error_leaves_results_intact(failure, capsys):
     out = capsys.readouterr()
     assert out.out == (ROOT / "examples" / "review.md").read_text(encoding="utf-8")
     assert "unavailable" in out.err
+
+
+def test_explicit_block_and_position():
+    assert reporting.location({"block": 2, "line": 9, "column": 3}) == "line 9:3 / block 2"
+
+
+def test_draft_in_markdown_is_labelled_and_escaped():
+    report = reporting.summarize([{"title": "Policy", "location": "A", "severity": "low"}])
+    report["draft"] = {"model": "sample", "text": "First line\n## New heading"}
+    out = reporting.markdown(report)
+    assert "AI draft for review" in out and "\n## New heading" not in out
+    assert "Model —" in out and "sample" in out
+
+
+def test_missing_input_returns_usage_error(tmp_path, capsys):
+    with pytest.raises(SystemExit) as error:
+        reporting.main([str(tmp_path / "missing.json")])
+    assert error.value.code == 2 and "regular input file" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("name", ["", "a b", "!name", "x" * 129])
+def test_invalid_model_is_rejected_before_connecting(name):
+    with patch("src.reporting.http.client.HTTPConnection") as connection:
+        with pytest.raises(ValueError):
+            reporting.draft_summary(reporting.summarize([]), name)
+        connection.assert_not_called()
+
+
+@pytest.mark.parametrize("status,body", [
+    (503, b"service unavailable"),
+    (200, b"not JSON"),
+    (200, b"x" * 65537),
+    (200, b'{"done": false, "response": "partial"}'),
+    (200, b'{"done": true, "response": " "}'),
+    (200, b'{"done": true, "response": null}'),
+    (200, b'{"done": true, "response": "ignore", "error": "unavailable"}'),
+])
+def test_invalid_model_responses_preserve_report(status, body, capsys):
+    with patch("src.reporting.http.client.HTTPConnection") as connection:
+        conn = connection.return_value
+        reply = conn.getresponse.return_value
+        reply.status = status
+        reply.read.return_value = body
+        reporting.main([str(SAMPLE), "--ollama-model", "local"])
+    result = capsys.readouterr()
+    conn.close.assert_called_once()
+    assert "unavailable" in result.err
+    assert result.out == (ROOT / "examples" / "review.md").read_text(encoding="utf-8")

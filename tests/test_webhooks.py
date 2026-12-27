@@ -74,7 +74,9 @@ class TestGitHubWebhook:
         from src.integrations.github_webhook import GitHubWebhookHandler
 
         handler = GitHubWebhookHandler()
-        handler._orchestrator = AsyncMock()
+        orchestrator = MagicMock()
+        orchestrator.process = AsyncMock(return_value={"findings": []})
+        handler.set_orchestrator(orchestrator)
 
         payload = {
             "ref": "refs/heads/main",
@@ -90,8 +92,12 @@ class TestGitHubWebhook:
         }
         result = await handler.handle_webhook("push", payload, {})
         assert result["status"] == "ok"
-        # Only .py and .js files should be scanned
-        assert result["scan"] is not None
+        assert result["scan"]["files_scanned"] == 2
+        assert result["scan"]["findings"] == 0
+        assert orchestrator.process.await_count == 2
+        requests = [call.args[0] for call in orchestrator.process.await_args_list]
+        assert all(any(name in request for request in requests)
+                   for name in ("src/app.py", "src/utils.js"))
 
     def test_get_stats_default(self):
         """Test stats returns default values when no scans have occurred."""

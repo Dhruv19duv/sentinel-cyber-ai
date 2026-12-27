@@ -68,3 +68,23 @@ async def test_summary_has_evidence_and_no_external_comparison():
     summary = SentinelEvaluator()._aggregate_results([result])
     assert summary["details"][0]["evidence"]["unmatched"] == 1
     assert summary["overall"]["passed"] == 0 and "benchmark_mapping" not in summary
+
+
+async def test_unrelated_records_do_not_satisfy_minimum():
+    case = EvalCase("review", "vulnerability", "easy", "", {
+        "min_findings": 2, "vuln_types": ["backup"], "max_false_positives": 2})
+    result = await evaluate(response("Backup", "Unrelated"), case)
+    assert not result.passed
+    assert result.details["unmatched"] == 1
+
+
+async def test_unlabelled_positive_fixture_cannot_pass_on_volume_alone():
+    case = EvalCase("review", "vulnerability", "easy", "", {
+        "min_findings": 2, "max_false_positives": 10})
+    result = await evaluate(response("Anything", "Else"), case)
+    assert not result.passed and "expected labels" in result.details["reason"]
+
+
+async def test_multilabel_fixture_rejects_repeated_dummy_rows():
+    case = next(c for c in VULNERABILITY_CASES if c.expected_output["min_findings"] == 3)
+    assert not (await evaluate(response("Dummy", "Dummy", "Dummy"), case)).passed
