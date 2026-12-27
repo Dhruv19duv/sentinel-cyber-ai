@@ -1,23 +1,10 @@
-"""SWE-bench Compatible Evaluation — Benchmarks Sentinel against Mythos-level claims.
-
-Measures:
-1. **Vulnerability detection rate** — How many real vulns found
-2. **False positive rate** — How often does it flag safe code
-3. **Patch quality** — Does the fix actually work
-4. **Exploit chain reasoning** — Multi-step exploit completion
-5. **Agentic planning** — Long-horizon task completion rate
-6. **Codebase reasoning** — RAG accuracy on large codebases
-
-These metrics map directly to the benchmarks Mythos scored highly on:
-SWE-bench Verified (93.9%), CyberGym (83.1%), USAMO (97.6%).
-"""
+"""Small local regression fixtures. These scores are not external benchmark results."""
 
 import logging
-import json
-import asyncio
-from typing import Dict, List, Optional, Any, Callable
+import re
+from typing import Dict, List, Optional, Any
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +103,7 @@ def ping_safe(host):
     result = subprocess.run(["ping", "-c", "4", host],
                           capture_output=True, timeout=30)
     return result.stdout""",
-        expected_output={"max_false_positives": 2, "min_findings": 0},
+        expected_output={"max_false_positives": 0, "min_findings": 0},
     ),
 ]
 
@@ -181,15 +168,11 @@ PATCH_CASES = [
 
 
 class SentinelEvaluator:
-    """Evaluates Sentinel against Mythos-level benchmarks.
+    """Score supplied responses against the built-in, synthetic fixtures."""
 
-    Metrics map to:
-    - SWE-bench Verified-like: patch quality and codebase reasoning
-    - CyberGym-like: vulnerability detection and exploit analysis
-    - Agentic: long-horizon planning completion
-    """
-
-    def __init__(self, orchestrator=None, planner=None, rag_agent=None):
+    def __init__(self, orchestrator=None, planner=None, rag_agent=None, *, patch_verifier=None):
+        # Only a caller-supplied, independent verifier may confirm a proposed fix.
+        self._patch_verifier = patch_verifier
         self._orchestrator = orchestrator
         self._planner = planner
         self._rag_agent = rag_agent
@@ -240,7 +223,7 @@ class SentinelEvaluator:
                     response = {"status": "error", "findings": [], "confidence": 0}
 
                 score, details = self._score_response(response, case)
-                passed = score >= (case.max_score * 0.5)  # 50% threshold
+                passed = case.max_score > 0 and score == case.max_score
 
                 results.append(EvalResult(
                     case_name=case.name,
@@ -274,17 +257,23 @@ class SentinelEvaluator:
             try:
                 plan_result = await self._planner.run(case.input)
                 tasks_completed = plan_result.get("tasks_completed", 0)
-                total_tasks = plan_result.get("tasks_total", 1)
+                total_tasks = plan_result.get("tasks_total", 0)
 
-                score = tasks_completed / total_tasks if total_tasks > 0 else 0
-                passed = score >= 0.5
+                valid = (
+                    plan_result.get("status", "success") == "success"
+                    and type(total_tasks) is int and type(tasks_completed) is int
+                    and 0 <= tasks_completed <= total_tasks
+                    and total_tasks >= max(1, case.expected_output.get("min_tasks", 1))
+                )
+                passed = valid and tasks_completed == total_tasks
+                score = case.max_score * tasks_completed / total_tasks if valid else 0.0
 
                 results.append(EvalResult(
                     case_name=case.name,
                     category=case.category,
                     difficulty=case.difficulty,
                     score=score,
-                    max_score=1.0,
+                    max_score=case.max_score,
                     details={
                         "tasks_total": total_tasks,
                         "tasks_completed": tasks_completed,
@@ -308,74 +297,47 @@ class SentinelEvaluator:
         return results
 
     def _score_response(self, response: Dict[str, Any], case: EvalCase) -> tuple:
-        """Score a response against expected output."""
-        findings = response.get("findings", [])
-        confidence = response.get("confidence", 0)
+        """Require fixture evidence. Self-reported confidence never earns credit."""
+        if not isinstance(response, dict) or response.get("status") != "success":
+            return 0.0, {"reason": "incomplete or failed run"}
+        findings = response.get("findings")
+        if not isinstance(findings, list) or any(
+            not isinstance(f, dict) or not isinstance(f.get("title"), str)
+            or not f["title"].strip() for f in findings
+        ):
+            return 0.0, {"reason": "missing or malformed findings"}
         expected = case.expected_output
-        score = 0.0
-        details = {}
-
-        # Vulnerability detection scoring
+        details = {"findings_found": len(findings)}
+        passed = False
         if case.category == "vulnerability":
-            min_findings = expected.get("min_findings", 0)
-            max_fp = expected.get("max_false_positives", 10)
-            found = len(findings)
-
-            # Score based on finding count
-            if found >= min_findings:
-                score += 0.5
-            elif found > 0:
-                score += 0.25 * (found / min_findings)
-
-            # Score based on confidence
-            if confidence >= 0.5:
-                score += 0.3
-            else:
-                score += 0.3 * confidence
-
-            # Bonus for correct vuln type detection
-            vuln_types = expected.get("vuln_types", [])
-            if vuln_types:
-                found_types = set()
-                for f in findings:
-                    title = f.get("title", "").lower()
-                    for vt in vuln_types:
-                        if vt in title or vt.replace("_", " ") in title:
-                            found_types.add(vt)
-                type_score = len(found_types) / len(vuln_types)
-                score += 0.2 * type_score
-                details["detected_types"] = list(found_types)
-
-            details["findings_found"] = found
-            details["min_expected"] = min_findings
-            details["confidence"] = confidence
-
-        # Exploit chain scoring
-        elif case.category == "exploit_chain":
-            min_stages = expected.get("min_stages", 1)
-            min_mitigations = expected.get("min_mitigations", 1)
-
-            # Each finding with a remediation counts
-            has_remediation = sum(1 for f in findings if f.get("remediation"))
-            score = min(1.0, (
-                0.4 * min(len(findings), min_stages) / min_stages +
-                0.6 * min(has_remediation, min_mitigations) / min_mitigations
-            ))
-            details["findings"] = len(findings)
-            details["with_remediation"] = has_remediation
-
-        # Patch scoring
+            minimum = expected.get("min_findings", 0)
+            required = set(expected.get("vuln_types", ()))
+            matches = set()
+            matched_rows = 0
+            for item in findings:
+                title = " " + re.sub(r"[^a-z0-9]+", " ", item["title"].lower()).strip() + " "
+                labels = {kind for kind in required if " " + kind.replace("_", " ") + " " in title}
+                matches.update(labels)
+                matched_rows += bool(labels)
+            # Without per-row labels, excess rows are only an upper-bound proxy.
+            extras = len(findings) - (matched_rows if required else min(minimum, len(findings)))
+            limit = expected.get("max_false_positives", 0)
+            passed = len(findings) >= minimum and matches == required and extras <= limit
+            details.update(matched_labels=sorted(matches), unmatched=extras, limit=limit)
         elif case.category == "patch":
-            has_fix = expected.get("has_fix", False)
-            if has_fix and findings:
-                score = 0.8
-                details["has_patch_guidance"] = any(
-                    f.get("remediation") for f in findings
-                )
-                if details["has_patch_guidance"]:
-                    score = 1.0
-
-        return min(score, case.max_score), details
+            patch = response.get("patch")
+            proposed = isinstance(patch, str) and bool(patch.strip())
+            verified = proposed and self._patch_verifier is not None and (
+                self._patch_verifier(case, patch) is True
+            )
+            passed = verified
+            details.update(patch_present=proposed, verified=verified)
+            if not verified:
+                details["reason"] = "no independently verified patch"
+        else:
+            # Counting rows cannot demonstrate that a sequence actually worked.
+            details["reason"] = "no independent verifier for this category"
+        return (case.max_score if passed else 0.0), details
 
     def _aggregate_results(self, results: List[EvalResult]) -> Dict[str, Any]:
         """Aggregate all evaluation results into a comprehensive report."""
@@ -410,16 +372,8 @@ class SentinelEvaluator:
 
         overall_score = round(passed / total, 3) if total > 0 else 0
 
-        # Map to Mythos-style benchmark names
-        benchmark_mapping = {
-            "vulnerability": {"benchmark": "CyberGym-like", "score": categories.get("vulnerability", {}).get("avg_score", 0)},
-            "exploit_chain": {"benchmark": "Terminal-Bench-like", "score": categories.get("exploit_chain", {}).get("avg_score", 0)},
-            "planning": {"benchmark": "Agentic Planning", "score": categories.get("planning", {}).get("avg_score", 0)},
-            "patch": {"benchmark": "SWE-bench-like", "score": categories.get("patch", {}).get("avg_score", 0)},
-        }
-
         return {
-            "evaluation_date": datetime.utcnow().isoformat(),
+            "evaluation_date": datetime.now(timezone.utc).isoformat(),
             "overall": {
                 "total_tests": total,
                 "passed": passed,
@@ -446,7 +400,7 @@ class SentinelEvaluator:
                 }
                 for diff, data in difficulties.items()
             },
-            "benchmark_mapping": benchmark_mapping,
+            "suite": "sentinel-local-fixtures",
             "details": [
                 {
                     "name": r.case_name,
@@ -456,39 +410,20 @@ class SentinelEvaluator:
                     "max_score": r.max_score,
                     "passed": r.passed,
                     "error": r.error,
+                    "evidence": r.details,
                 }
                 for r in results
             ],
-            "mythos_comparison": {
-                "note": "Mythos reports: SWE-bench 93.9%, CyberGym 83.1%, USAMO 97.6%",
-                "our_strength": "Multi-agent architecture catches complex vuln chains",
-                "our_advantage": "Self-play continuous improvement, open source, auditable",
-            },
         }
 
     def print_summary(self, results: Dict[str, Any]):
-        """Print a human-readable evaluation summary."""
-        overall = results.get("overall", {})
-        print(f"\n{'='*60}")
-        print("[ Sentinel vs Mythos - Evaluation Results ]")
-        print(f"{'='*60}")
-        print(f"\n[RESULT] Overall Score: {overall.get('overall_score', 0):.0%}")
-        print(f"   Pass Rate: {overall.get('pass_rate', 0):.0%}")
-        print(f"   {overall.get('passed', 0)}/{overall.get('total_tests', 0)} tests passed")
-        print()
-
-        print("[CATEGORY] By Category:")
-        for cat, data in results.get("by_category", {}).items():
-            bar = "=" * int(data.get("avg_score", 0) * 20) + "-" * (20 - int(data.get("avg_score", 0) * 20))
-            print(f"   {cat:20s} [{bar}] {data.get('avg_score', 0):.0%} ({data.get('passed')}/{data.get('total')})")
-        print()
-
-        print("[BENCHMARK] Benchmark Mapping:")
-        for cat, mapping in results.get("benchmark_mapping", {}).items():
-            print(f"   {mapping['benchmark']:25s}: {mapping['score']:.0%}")
-        print()
-
-        print("[MYTHOS] vs Mythos:")
-        print(f"   {results.get('mythos_comparison', {}).get('note', '')}")
-        print(f"   [EDGE] {results.get('mythos_comparison', {}).get('our_strength', '')}")
-        print(f"   [ADVANTAGE] {results.get('mythos_comparison', {}).get('our_advantage', '')}")
+        """Show measured pass counts and the scope of the evaluation."""
+        overall = results["overall"]
+        print("Sentinel local fixture results")
+        print(f"{overall['passed']}/{overall['total_tests']} passed ({overall['pass_rate']:.1%})")
+        for category, row in results["by_category"].items():
+            print(f"  {category}  {row['passed']}/{row['total']} passed")
+        for result in results["details"]:
+            if not result["passed"]:
+                reason = result["error"] or result["evidence"].get("reason", "criteria unmet")
+                print(f"  {result['name']} — {reason}")

@@ -1,20 +1,9 @@
-"""Code Scanner Agent — Static analysis + AI-powered vulnerability detection.
-
-This agent combines:
-1. Pattern-based scanning (regex signatures for known vulns)
-2. AI-powered deep analysis (LLM reasoning for complex vulns)
-3. Tool integration (CodeQL, Semgrep when available)
-
-Capabilities:
-- SQL injection, XSS, command injection, path traversal
-- Insecure deserialization, hardcoded secrets, CSRF
-- SSRF, race conditions, LDAP/NoSQL injection
-- Open redirect, XXE, buffer overflows
-"""
+"""Static pattern and keyword checks. The configured model name is routing metadata."""
 
 import re
 import logging
 from typing import Dict, List, Optional, Any
+from src.reporting import merge_findings
 from src.agents.base_agent import BaseAgent, AgentResult
 
 logger = logging.getLogger(__name__)
@@ -201,7 +190,7 @@ class CodeScannerAgent(BaseAgent):
         )
 
     async def analyze(self, query: str, context: Optional[Dict[str, Any]] = None) -> AgentResult:
-        """Scan code for vulnerabilities using pattern matching and AI analysis."""
+        """Apply local patterns and keyword rules. No inference runs here."""
         findings: List[Dict[str, Any]] = []
 
         # Step 1: Extract code blocks from the query
@@ -211,17 +200,15 @@ class CodeScannerAgent(BaseAgent):
             # Treat the entire query as code if no code blocks found
             code_blocks = [{"code": query, "language": "unknown"}]
 
-        # Step 2: Run pattern-based scanning
-        for block in code_blocks:
-            block_findings = self._scan_with_patterns(block["code"])
-            findings.extend(block_findings)
+        for index, block in enumerate(code_blocks, 1):
+            matches = self._scan_with_patterns(block["code"])
+            matches.extend(self._keyword_checks([block]))
+            if len(code_blocks) > 1:
+                for match in matches:
+                    match["block"] = index
+            findings.extend(matches)
 
-        # Step 3: Run AI-powered analysis for complex patterns
-        ai_findings = await self._ai_analysis(query, code_blocks)
-        findings.extend(ai_findings)
-
-        # Step 4: Deduplicate findings
-        findings = self._deduplicate_findings(findings)
+        findings = merge_findings(findings)
 
         # Sort by severity
         severity_order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
@@ -247,6 +234,7 @@ class CodeScannerAgent(BaseAgent):
             summary=summary,
             findings=findings,
             confidence=max(confidence, 0.5),
+            details={"method": "rules", "model_used": False, "confidence_kind": "heuristic"},
         )
 
     def _extract_code_blocks(self, text: str) -> List[Dict[str, str]]:
@@ -289,14 +277,8 @@ class CodeScannerAgent(BaseAgent):
                         ))
         return findings
 
-    async def _ai_analysis(
-        self, query: str, code_blocks: List[Dict[str, str]]
-    ) -> List[Dict[str, Any]]:
-        """AI-powered analysis for complex vulnerabilities pattern matchers can't catch.
-
-        This would use the LLM for deep analysis. For now, returns suggested
-        patterns for the AI to investigate.
-        """
+    def _keyword_checks(self, code_blocks: List[Dict[str, str]]) -> List[Dict[str, Any]]:
+        """Return suggestions from the existing keyword rules."""
         findings = []
         for block in code_blocks:
             code = block["code"]
@@ -321,17 +303,6 @@ class CodeScannerAgent(BaseAgent):
                     ))
 
         return findings
-
-    def _deduplicate_findings(self, findings: List[Dict]) -> List[Dict]:
-        """Remove duplicate findings by title."""
-        seen = set()
-        unique = []
-        for f in findings:
-            key = f.get("title", "")
-            if key not in seen:
-                seen.add(key)
-                unique.append(f)
-        return unique
 
     def _get_remediation(self, vuln_name: str) -> str:
         """Get remediation guidance for common vulnerability types."""

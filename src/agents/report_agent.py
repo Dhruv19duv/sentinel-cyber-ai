@@ -17,6 +17,7 @@ import logging
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 
+from src.reporting import markdown, summarize
 from src.agents.base_agent import BaseAgent, AgentResult
 
 logger = logging.getLogger(__name__)
@@ -112,7 +113,8 @@ _View full report: {report_url}_""",
             confidence=1.0,
             details={
                 "available_templates": list(self.REPORT_TEMPLATES.keys()),
-                "formats": ["executive", "technical", "pull_request", "slack"],
+                "formats": ["executive", "technical", "pull_request", "slack", "triage"],
+                "method": "templates", "model_used": False,
             },
         )
 
@@ -126,12 +128,15 @@ _View full report: {report_url}_""",
 
         Args:
             analysis_result: The output from orchestrator.process()
-            report_type: One of "executive", "technical", "pull_request", "slack"
+            report_type: One of "executive", "technical", "pull_request", "slack", "triage"
             **kwargs: Additional template variables
 
         Returns:
             Formatted report string
         """
+        if report_type == "triage":
+            return markdown(summarize(analysis_result))
+
         template = self.REPORT_TEMPLATES.get(report_type, self.REPORT_TEMPLATES["technical"])
 
         findings = analysis_result.get("findings", [])

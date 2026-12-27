@@ -94,32 +94,24 @@ class TestOrchestrator:
 
     @pytest.mark.asyncio
     async def test_synthesis_with_partial_failures(self):
-        """Synthesis with some agent failures should still report."""
+        """An unsuccessful agent must be visible in the summary."""
         orch = Orchestrator()
-        success_agent = MockAgent("Code-Scanner", result_status="success",
-                                   result_findings=[{"title": "Test Finding"}])
-        orch.register_agent(success_agent)
+        result = orch._synthesize_results([
+            AgentResult("one", "success", "done", confidence=0.8),
+            AgentResult("two", "error", "unavailable"),
+        ], {})
+        assert result["status"] == "partial"
+        assert result["agents_errors"] == 1
+        assert result["confidence"] == 0.8
 
-        result = await orch.process("find SQL injection")
-
-        assert "status" in result
-        assert "confidence" in result
-
-    @pytest.mark.asyncio
-    async def test_synthesis_deduplicates_findings(self):
-        """Synthesis should deduplicate findings with the same title."""
-        orch = Orchestrator()
-        agent1 = MockAgent("Code-Scanner", result_status="success",
-                           result_findings=[
-                               {"title": "SQL Injection", "severity": "CRITICAL"},
-                               {"title": "XSS", "severity": "HIGH"},
-                           ])
-        orch.register_agent(agent1)
-
-        result = await orch.process("test")
-
-        # Should have at least 1 finding
-        assert len(result.get("findings", [])) >= 0
+    def test_synthesis_deduplicates_findings(self):
+        rows = [{"title": "Notice", "file": name, "line": line, "severity": "LOW"}
+                for name, line in [("a", 2), ("a", 2), ("a", 4), ("b", 2)]]
+        result = Orchestrator()._synthesize_results(
+            [AgentResult("one", "success", "done", findings=rows)], {})
+        assert [(f["file"], f["line"]) for f in result["findings"]] == [
+            ("a", 2), ("a", 4), ("b", 2)
+        ]
 
     @pytest.mark.asyncio
     async def test_history_records_tasks(self):
@@ -155,16 +147,14 @@ class TestOrchestrator:
         result = await orch.process("test")
         assert result["status"] == "error"
 
-    @pytest.mark.asyncio
-    async def test_finding_merging_highest_severity(self):
-        """When merging findings, the highest severity should win."""
-        orch = Orchestrator()
-        agent1 = MockAgent("Code-Scanner", result_status="success",
-                           result_findings=[
-                               {"title": "Bug", "severity": "LOW"},
-                           ])
-        orch.register_agent(agent1)
-
-        result = await orch.process("test")
-        # Just verify it processes without error
-        assert "task_id" in result
+    def test_finding_merging_highest_severity(self):
+        low = {"title": "Notice", "location": "queue:6", "severity": "LOW",
+               "remediation": "Confirm the owner."}
+        high = dict(low, severity="HIGH", remediation=None)
+        result = Orchestrator()._synthesize_results([
+            AgentResult("one", "success", "done", findings=[low]),
+            AgentResult("two", "success", "done", findings=[high]),
+        ], {})
+        assert result["findings"] == [dict(low, severity="HIGH")]
+        assert result["summary"].endswith("1 high severity")
+        assert low["severity"] == "LOW" and high["remediation"] is None

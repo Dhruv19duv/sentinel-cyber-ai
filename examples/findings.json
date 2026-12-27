@@ -1,0 +1,49 @@
+{
+  "status": "success",
+  "findings": [
+    {
+      "title": "Backup restore overdue",
+      "service": "Orders",
+      "file": "ops/orders.yml",
+      "line": 18,
+      "severity": "MEDIUM",
+      "owner": "Platform",
+      "remediation": "Run a restore in the test environment and record the recovery time."
+    },
+    {
+      "title": "Backup restore overdue",
+      "service": "Orders",
+      "file": "ops/orders.yml",
+      "line": 18,
+      "severity": "HIGH",
+      "description": "The last verified restore was 105 days ago."
+    },
+    {
+      "title": "Backup restore overdue",
+      "service": "Inventory",
+      "file": "ops/inventory.yml",
+      "line": 18,
+      "severity": "MEDIUM",
+      "owner": "Inventory",
+      "remediation": "Schedule a restore drill and review its outcome."
+    },
+    {
+      "title": "Audit logs expire early",
+      "service": "Payments",
+      "file": "policy/logs.yml",
+      "line": 42,
+      "severity": "HIGH",
+      "owner": "Compliance",
+      "description": "Retention is 14 days. The internal policy requires 30.",
+      "remediation": "Confirm the retention policy with Compliance and update the setting."
+    },
+    {
+      "title": "Runbook owner missing",
+      "service": "Support",
+      "file": "docs/on-call.md",
+      "line": 5,
+      "severity": "LOW",
+      "remediation": "Assign a named owner and schedule a review."
+    }
+  ]
+}
