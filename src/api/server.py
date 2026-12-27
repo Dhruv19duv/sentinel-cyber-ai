@@ -17,6 +17,8 @@ import sys
 from contextlib import asynccontextmanager
 from typing import Optional
 
+from src.demo import render_page
+
 import sentry_sdk
 from sentry_sdk.integrations.fastapi import FastApiIntegration
 from sentry_sdk.integrations.logging import LoggingIntegration
@@ -66,10 +68,7 @@ METRIC_FINDINGS_MEDIUM = Gauge(
 logger = logging.getLogger(__name__)
 
 
-# ── Landing Page HTML (loaded from external file) ──
-_landing_page_path = os.path.join(os.path.dirname(__file__), "landing_page.html")
-with open(_landing_page_path, "r", encoding="utf-8") as _f:
-    _LANDING_PAGE = _f.read()
+_LANDING_PAGE = render_page()
 
 
 # ── Sentry Initialization ──

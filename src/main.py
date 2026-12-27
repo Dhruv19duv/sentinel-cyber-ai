@@ -1,7 +1,7 @@
 """
 Sentinel Cyber AI — Main Entry Point.
 
-The command center for the enterprise multi-agent cybersecurity platform.
+Command-line access to experimental agents.
 Initializes the orchestrator, registers all specialized agents, and provides
 both CLI and API interfaces.
 
@@ -71,7 +71,7 @@ def init_sentry():
 def setup_orchestrator():
     """Initialize the orchestrator with all specialized agents.
 
-    Fable 5 Feature Parity — Now includes:
+    Components:
     - Adaptive Thinking Engine (effort parameter: low/medium/high/max)
     - Code Execution Sandbox (Docker-based with Python 3.11)
     - Persistent Memory System (tiered memory with compaction)
@@ -131,7 +131,7 @@ async def cmd_analyze(orchestrator, query: str, output_format: str = "text"):
         print(f"Summary: {result.get('summary', 'N/A')}")
         print(f"Agents: {', '.join(result.get('agents_used', []))}")
 
-        # Fable 5 thinking info
+        # Thinking metadata
         thinking = result.get("thinking", {})
         if thinking:
             print(f"Thinking Effort: {thinking.get('effort', 'N/A')}")
@@ -171,7 +171,6 @@ async def cmd_analyze(orchestrator, query: str, output_format: str = "text"):
 async def cmd_think(orchestrator, query: str, effort: str = "high"):
     """Run adaptive thinking with configurable effort.
 
-    Matches Fable 5's Adaptive Thinking with effort parameter.
     """
     engine = orchestrator.thinking_engine
     engine.set_effort(effort)
@@ -204,7 +203,6 @@ async def cmd_think(orchestrator, query: str, effort: str = "high"):
 async def cmd_sandbox_python(orchestrator, code: str):
     """Execute Python code in the sandbox.
 
-    Matches Fable 5's code execution tool.
     """
     executor = orchestrator.code_executor
     result = await executor.execute_python(code)
@@ -234,7 +232,6 @@ async def cmd_sandbox_python(orchestrator, code: str):
 async def cmd_sandbox_bash(orchestrator, command: str):
     """Execute a bash command in the sandbox.
 
-    Matches Fable 5's bash sub-tool.
     """
     executor = orchestrator.code_executor
     result = await executor.execute_bash(command)
@@ -306,7 +303,7 @@ async def cmd_context_status(orchestrator):
     status = cm.get_status()
 
     print(f"\n{'='*60}")
-    print(f"Context Manager Status (Fable 5 1M Token Window)")
+    print(f"Context Manager Status")
     print(f"{'='*60}")
     print(f"Max Context: {status['max_context_tokens']:,} tokens")
     print(f"Max Output:  {status['max_output_tokens']:,} tokens")
@@ -335,7 +332,6 @@ async def cmd_context_status(orchestrator):
 async def cmd_safety_check(orchestrator, content: str):
     """Check content against safety classifiers.
 
-    Matches Fable 5's safety classifier system.
     """
     classifier = orchestrator.safety_classifier
     result = classifier.classify(content)
@@ -371,7 +367,6 @@ async def cmd_safety_check(orchestrator, content: str):
 async def cmd_vision(orchestrator, path: str):
     """Analyze an image with the vision agent.
 
-    Matches Fable 5's vision/multimodal capabilities.
     """
     agent = orchestrator.vision_agent
     result = agent.analyze_image_file(path)
@@ -458,9 +453,9 @@ async def cmd_scan(orchestrator, path: str):
 
 
 async def cmd_interactive(orchestrator):
-    """Interactive CLI mode with Fable 5 features."""
+    """Interactive CLI mode."""
     print(f"\n{'='*60}")
-    print("Sentinel Cyber AI — Interactive Mode (Fable 5 + Claude Code Features)")
+    print("Sentinel Cyber AI — Interactive Mode")
     print(f"{'='*60}")
     print("Slash Commands (Claude Code port):")
     print("  /review <code>        — Analyze code for issues")
@@ -512,7 +507,7 @@ async def cmd_interactive(orchestrator):
             continue
 
         if line.lower() == "fable-status":
-            # Show all Fable 5 subsystems
+            # Show all subsystems
             ts = orchestrator.thinking_engine.get_status()
             ce = orchestrator.code_executor.get_status()
             mem = orchestrator.memory.get_status()
@@ -521,7 +516,7 @@ async def cmd_interactive(orchestrator):
             vi = orchestrator.vision_agent.get_status()
 
             print(f"\n{'='*60}")
-            print("Fable 5 Feature Parity — All Subsystems")
+            print("Subsystems")
             print(f"{'='*60}")
             print(f"\n1. Adaptive Thinking Engine")
             print(f"   Effort: {ts['effort']}")
@@ -627,7 +622,7 @@ async def cmd_interactive(orchestrator):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Sentinel Cyber AI — Fable 5 Feature Parity Platform"
+        description="Sentinel Cyber AI — Experimental workflow tools"
     )
     parser.add_argument(
         "command",
@@ -659,7 +654,7 @@ def main():
         "--effort", "-e",
         choices=["low", "medium", "high", "max"],
         default="high",
-        help="Adaptive thinking effort level (Fable 5 feature)",
+        help="Adaptive thinking effort level",
     )
     parser.add_argument(
         "--tags", "-t",

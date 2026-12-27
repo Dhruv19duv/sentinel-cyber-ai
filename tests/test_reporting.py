@@ -8,7 +8,7 @@ from src import reporting
 from src.agents.report_agent import ReportGeneratorAgent
 
 ROOT = Path(__file__).resolve().parents[1]
-SAMPLE = ROOT / "examples" / "findings.json"
+SAMPLE = ROOT / "src" / "api" / "findings.json"
 
 
 def test_sample_contract():

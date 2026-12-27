@@ -10,7 +10,7 @@ from src.reporting import merge_findings
 from src.router.model_router import route_query, classify_intent
 from src.agents.base_agent import AgentResult, BaseAgent
 
-# Fable 5 feature parity imports
+# Runtime components
 from src.thinking.adaptive_thinking import AdaptiveThinkingEngine, ThinkingConfig, EffortLevel
 from src.sandbox.code_executor import CodeExecutor, SandboxConfig
 from src.memory.persistent_memory import PersistentMemory, MemoryConfig
